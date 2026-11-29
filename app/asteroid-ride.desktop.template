@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Categories=Applications;
+Exec=asteroid-ride
+Icon=ios-bicycle
+X-Asteroid-Center-Color=#1F8A4C
+X-Asteroid-Outer-Color=#03140A

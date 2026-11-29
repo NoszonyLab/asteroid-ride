@@ -379,7 +379,7 @@ QJsonObject Recorder::state() const
     return o;
 }
 
-// Metres east and north of the first point
+// Differences to the first point, in millionths of a degree
 QJsonObject Recorder::track(int from) const
 {
     QJsonArray points;
@@ -387,8 +387,8 @@ QJsonObject Recorder::track(int from) const
     if (!recording() || t.empty())
         return {};
     for (size_t i = size_t(std::max(0, from)); i < t.size(); i++) {
-        const ride::Enu p = ride::offset(t[0].lat, t[0].lon, t[i].lat, t[i].lon);
-        points << std::round(p.east) << std::round(p.north);
+        points << std::round((t[i].lat - t[0].lat) * 1e6)
+               << std::round(std::remainder(t[i].lon - t[0].lon, 360.0) * 1e6);
     }
     return { { QStringLiteral("lat"), t[0].lat }, { QStringLiteral("lon"), t[0].lon },
              { QStringLiteral("count"), int(t.size()) }, { QStringLiteral("points"), points } };

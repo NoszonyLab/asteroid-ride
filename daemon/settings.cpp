@@ -61,6 +61,7 @@ QJsonObject AppSettings::json() const
     o[QStringLiteral("autoPauseKmh")] =
         std::clamp(m_file.value(QStringLiteral("autoPauseKmh"), 3.0).toDouble(), 2.0, 10.0);
     o[QStringLiteral("imperial")] = m_file.value(QStringLiteral("imperial"), false).toBool();
+    o[QStringLiteral("mapUrl")] = m_file.value(QStringLiteral("mapUrl")).toString();
     o[QStringLiteral("headingUp")] = m_file.value(QStringLiteral("headingUp"), false).toBool();
     QJsonArray screens;
     const QStringList chosen = m_file.value(QStringLiteral("screens"), allScreens().join(QLatin1Char(' ')))
