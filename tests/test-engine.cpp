@@ -82,6 +82,13 @@ TEST_CASE("engine: tunnels")
     CHECK(e.totals().distance == doctest::Approx(r.distance).epsilon(0.01));
     CHECK(e.totals().moving == doctest::Approx(3600000).epsilon(0.005));
 
+    // A stop at its entrance
+    c.speed = [](double s) { return s > 560 && s < 605 ? 0.0 : 6.0; };
+    c.fix = [](double s) { return !(s > 600 && s < 690); };
+    Engine g = run(c, &r);
+    CHECK(g.totals().distance == doctest::Approx(r.distance).epsilon(0.01));
+    CHECK(g.totals().moving / 1000.0 == doctest::Approx(r.moving).epsilon(0.01));
+
     // Standing in one
     c.speed = [](double s) { return s > 602 && s < 1200 ? 0.0 : 6.0; };
     c.fix = [](double s) { return !(s > 600 && s < 1205); };

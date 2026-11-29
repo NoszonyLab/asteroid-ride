@@ -139,7 +139,7 @@ private:
     double m_speed = kNaN, m_course = kNaN;
     std::array<float, 3> m_speeds{0, 0, 0};
     int64_t m_unknown = 0; // ms of timer without a speed, until the next fix
-    int64_t m_outage = 0;  // ms nobody recorded, until the next fix
+    int64_t m_outage = 0;  // ms nobody recorded or that may not have been a stop, as above
 
     uint8_t m_hr = 0;
     int64_t m_hrTime = 0;

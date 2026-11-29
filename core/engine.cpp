@@ -85,6 +85,8 @@ void Engine::apply(const Event &e)
         if (m_state == State::Recording) {
             bool ran = timerRuns();
             m_state = State::Paused;
+            m_lastCounts = false;
+            m_unknown = m_outage = 0;
             if (ran)
                 timerChanged(e.t, false);
         }
@@ -141,7 +143,7 @@ void Engine::advance(int64_t t)
     if (t - m_now > kOutage) {
         // Nobody recorded: the watch slept or the daemon was gone. Its time is
         // elapsed, but nothing is known about it.
-        if (timerRuns())
+        if (m_state == State::Recording)
             m_outage += t - m_now;
         m_nextTick = t + 1000;
         m_now = t;
@@ -178,8 +180,11 @@ void Engine::tick(int64_t t)
         s->ascent += m_altitude.ascent() - m_totals.ascent;
         s->descent += m_altitude.descent() - m_totals.descent;
     }
-    if (!timerRuns())
+    if (!timerRuns()) {
+        if (m_state == State::Recording && !known(v))
+            m_outage += 1000; // standing, but who knows for how long
         return;
+    }
     for (Totals *s : { &m_totals, &m_lap.totals })
         s->timer += 1000;
     if (!known(v))
@@ -273,11 +278,11 @@ void Engine::position(int64_t t, const Position &p)
                     addDistance((v + m_speed) / 2 * gap / 1000.0);
                 m_unknown = 0;
             }
-        } else if (ran) {
+        } else {
             // A tunnel: at least the straight line was ridden, unless that is
-            // too slow to be riding or too fast to be true.
+            // too slow to be riding, too fast to be true, or the error of two fixes.
             double s = straight / (gap / 1000.0);
-            if (s >= m_settings.autoPauseSpeed && s <= kMaxSpeed) {
+            if (s >= m_settings.autoPauseSpeed && s <= kMaxSpeed && straight > slack) {
                 addDistance(straight);
                 addMoving(m_unknown + m_outage);
                 for (Totals *s : { &m_totals, &m_lap.totals })
@@ -286,8 +291,6 @@ void Engine::position(int64_t t, const Position &p)
             m_unknown = 0;
         }
     }
-    if (!ran || !m_lastCounts)
-        m_unknown = 0;
     m_outage = 0;
 
     m_position = p;
