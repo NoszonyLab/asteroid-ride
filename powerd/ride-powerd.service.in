@@ -1,0 +1,14 @@
+[Unit]
+Description=Keeps the watch awake while a ride is recorded
+
+[Service]
+Type=dbus
+BusName=org.asteroidos.RidePower
+ExecStart=@LIBEXEC@/ride-powerd
+# also after a crash
+ExecStopPost=@LIBEXEC@/ride-powerd --release
+CapabilityBoundingSet=CAP_BLOCK_SUSPEND
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateNetwork=yes
