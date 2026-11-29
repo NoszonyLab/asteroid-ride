@@ -26,7 +26,7 @@ bool BackButton::eventFilter(QObject *watched, QEvent *event)
         return ours;
     }
     // Whole pixels may be lost on the way
-    const QPointF p = touch->points().constFirst().position();
+    const QPointF p = touch->points().constFirst().scenePosition();
     const double width = window->width(), step = (p.x() - 1) / (width * 0.1);
     const bool exact = std::fabs(p.y() - window->height() / 2) <= 0.6
                        && std::fabs(step - std::round(step)) * width * 0.1 <= 0.6;

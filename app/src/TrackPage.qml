@@ -53,6 +53,14 @@ Item {
         rotation: -page.heading
         visible: page.s.lat !== undefined
 
+        MapLayer {
+            anchors.fill: parent
+            lat: page.s.lat || 0
+            lon: page.s.lon || 0
+            zoom: page.shown
+            radius: page.width / 2 + (page.headingUp ? Dims.h(12) : 0)
+        }
+
         TrackItem {
             id: track
             anchors.fill: parent
@@ -60,7 +68,7 @@ Item {
             lon: page.s.lon || 0
             zoom: page.shown
             lineWidth: Dims.l(1.6)
-            color: "#FFD43B"
+            color: "#FF4DF0"
         }
 
         // The start
@@ -159,6 +167,13 @@ Item {
         text: qsTrId("id-no-position")
     }
 
+    PinchHandler {
+        target: null
+        property real before: 15
+        onActiveChanged: if (active) before = page.shown
+        onActiveScaleChanged: if (active) page.zoom = Math.max(9, Math.min(18, before + Math.log2(activeScale)))
+    }
+
     // Whole ride or close; north or heading
     MouseArea {
         anchors.centerIn: parent
@@ -180,6 +195,21 @@ Item {
         width: Dims.l(14)
         iconName: "ios-add-circle-outline"
         onClicked: page.zoomBy(1)
+    }
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Dims.h(91)
+        width: attribution.width + Dims.w(2)
+        height: attribution.height
+        color: "#A0000000"
+        visible: Maps.available && page.shown >= Maps.minZoom - 1
+        Text {
+            id: attribution
+            anchors.centerIn: parent
+            color: "#D5DCE3"
+            font.pixelSize: Dims.l(3.2)
+            text: Maps.attribution
+        }
     }
     Text {
         anchors.horizontalCenter: parent.horizontalCenter

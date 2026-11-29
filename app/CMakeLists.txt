@@ -8,6 +8,7 @@ set(QML
     Field.qml
     HistoryPage.qml
     HomePage.qml
+    MapLayer.qml
     PromptPage.qml
     RidePage.qml
     RideDetailPage.qml

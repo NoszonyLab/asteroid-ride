@@ -1,4 +1,4 @@
-set(SRC main.cpp client.cpp client.h backbutton.cpp backbutton.h trackitem.cpp trackitem.h)
+set(SRC main.cpp client.cpp client.h backbutton.cpp backbutton.h tiles.cpp tiles.h trackitem.cpp trackitem.h)
 
 if (STANDALONE)
     qt_add_executable(asteroid-ride ${SRC})
@@ -12,4 +12,4 @@ else()
     target_link_libraries(asteroid-ride PRIVATE Asteroid::AsteroidApp6)
     install(TARGETS asteroid-ride DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
-target_link_libraries(asteroid-ride PRIVATE Qt6::DBus)
+target_link_libraries(asteroid-ride PRIVATE Qt6::DBus Qt6::Network SQLite::SQLite3)

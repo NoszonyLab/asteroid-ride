@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <QDir>
 #include <QGuiApplication>
 #include <QQmlEngine>
 #include <QQuickView>
 #include <QScreen>
+#include <QStandardPaths>
 
 #include "backbutton.h"
 #include "client.h"
+#include "tiles.h"
 #include "trackitem.h"
 
 #ifdef STANDALONE
@@ -63,6 +66,14 @@ int main(int argc, char **argv)
     auto *client = new Client(qApp);
     qmlRegisterSingletonInstance("org.asteroid.ride", 1, 0, "Ride", client);
     qmlRegisterSingletonInstance("org.asteroid.ride", 1, 0, "BackButton", new BackButton(view.data()));
+    auto *maps = new Maps(QDir::homePath() + QStringLiteral("/Maps"),
+                          QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+                              + QStringLiteral("/asteroid-ride/tiles.mbtiles"), qApp);
+    QObject::connect(client, &Client::settingsChanged, maps, [client, maps] {
+        maps->setUrl(client->settings().value(QStringLiteral("mapUrl")).toString());
+    });
+    qmlRegisterSingletonInstance("org.asteroid.ride", 1, 0, "Maps", maps);
+    view->engine()->addImageProvider(QStringLiteral("map"), new MapProvider(maps));
     qmlRegisterType<TrackItem>("org.asteroid.ride", 1, 0, "TrackItem");
 
     view->setColor(Qt::black);
