@@ -12,7 +12,9 @@ Item {
     property var stack
     property var settingsComponent
     property string prompt: ""
-    readonly property var screens: Ride.settings.screens || ["main"]
+    // Text: settings that leave it alone do not rebuild the screens
+    readonly property string screens: (Ride.settings.screens || ["main"]).join(" ")
+    signal finishing
     property alias currentIndex: view.currentIndex
 
     ListView {
@@ -24,11 +26,12 @@ Item {
         highlightMoveDuration: 150
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 1
-        model: ["controls"].concat(page.screens)
+        model: ("controls " + page.screens).split(" ")
         onModelChanged: currentIndex = 1
 
         delegate: Item {
             id: cell
+            clip: true // the track turns in more than its screen
             required property string modelData
             required property int index
             readonly property bool isCurrent: ListView.isCurrentItem
@@ -177,7 +180,10 @@ Item {
             yesText: qsTrId("id-save")
             //% "Back"
             noText: qsTrId("id-back")
-            onYes: Ride.call("Finish")
+            onYes: {
+                page.finishing()
+                Ride.call("Finish")
+            }
             onNo: page.prompt = ""
             RoundButton {
                 anchors.horizontalCenter: parent.horizontalCenter

@@ -11,7 +11,15 @@ Application {
                                                   : wasRiding
     property bool wasRiding: false
     readonly property bool displayOn: Ride.state.displayOn !== false
-    onRidingChanged: wasRiding = riding
+    property bool finishing: false
+    onRidingChanged: {
+        wasRiding = riding
+        if (!riding && finishing && Ride.state.lastRide)
+            Qt.callLater(function () {
+                layers.push(detailPage, { "file": Ride.state.lastRide, "stack": layers, "list": null })
+            })
+        finishing = false
+    }
 
     centerColor: "#1F8A4C"
     outerColor: "#03140A"
@@ -83,6 +91,7 @@ Application {
         RidePage {
             stack: layers
             settingsComponent: settingsPage
+            onFinishing: app.finishing = true
         }
     }
 

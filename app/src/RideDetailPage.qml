@@ -110,7 +110,8 @@ Item {
                     //% "Hold"
                     text: qsTrId("id-hold")
                     onTriggered: Ride.call("DeleteRide", [page.file], function () {
-                        page.list.reload()
+                        if (page.list)
+                            page.list.reload()
                         page.pop()
                     })
                 }
