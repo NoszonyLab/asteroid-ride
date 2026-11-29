@@ -1,0 +1,5 @@
+FROM registry.fedoraproject.org/fedora:45
+RUN dnf -y install --setopt=install_weak_deps=False \
+    osmium-tool gdal mapnik python3-mapnik sqlite google-noto-sans-fonts
+COPY make_map.py style.py osmconf.ini /usr/local/lib/make-map/
+ENTRYPOINT ["python3", "/usr/local/lib/make-map/make_map.py"]
