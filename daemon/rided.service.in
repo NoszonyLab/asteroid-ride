@@ -1,0 +1,13 @@
+[Unit]
+Description=Records rides
+ConditionUser=!root
+StartLimitIntervalSec=120
+StartLimitBurst=6
+
+[Service]
+Type=dbus
+BusName=org.asteroidos.Ride
+ExecStart=@LIBEXEC@/rided
+# and the ride goes on
+Restart=on-failure
+RestartSec=2
