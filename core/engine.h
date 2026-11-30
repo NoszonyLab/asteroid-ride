@@ -64,6 +64,9 @@ struct Sink {
 
 struct TrackPoint { double lat, lon; };
 
+// Good enough to count
+bool usable(const Position &p);
+
 class Engine {
 public:
     enum class State { Idle, Recording, Paused, Finished };

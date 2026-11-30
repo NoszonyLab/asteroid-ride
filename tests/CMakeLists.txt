@@ -1,5 +1,5 @@
 find_package(doctest REQUIRED)
-add_executable(test-core main.cpp test-altitude.cpp test-engine.cpp test-journal.cpp test-fit.cpp)
+add_executable(test-core main.cpp test-altitude.cpp test-engine.cpp test-journal.cpp test-fit.cpp test-fix.cpp)
 target_link_libraries(test-core ridecore doctest::doctest)
 include(doctest)
 doctest_discover_tests(test-core)

@@ -240,11 +240,15 @@ void Engine::clock(int64_t t, int64_t utc)
     }
 }
 
+bool usable(const Position &p)
+{
+    return std::fabs(p.lat) <= 90 && std::fabs(p.lon) <= 180 && !(p.lat == 0 && p.lon == 0)
+           && !(known(p.hAcc) && p.hAcc > kMaxHAcc);
+}
+
 void Engine::position(int64_t t, const Position &p)
 {
-    if (!(std::fabs(p.lat) <= 90 && std::fabs(p.lon) <= 180) || (p.lat == 0 && p.lon == 0))
-        return;
-    if (known(p.hAcc) && p.hAcc > kMaxHAcc)
+    if (!usable(p))
         return;
     clock(t, p.utc);
     if (m_lastFix != INT64_MIN && t <= m_lastFix)
