@@ -8,7 +8,7 @@ LIC_FILES_CHKSUM = "file://COPYING;md5=84dcc94da3adb52b53ae4fa38fe49e5d"
 
 SRC_URI = "${RIDE_SRC_URI}"
 SRCREV = "${AUTOREV}"
-PV = "0.1.0+git"
+PV = "0.2.0+git"
 
 require recipes-asteroid/asteroid-apps/asteroid-app.inc
 
