@@ -95,6 +95,14 @@
         <source>Position to %1</source>
         <translation>Position to %1</translation>
     </message>
+    <message id="id-no-gps">
+        <source>No GPS</source>
+        <translation>No GPS</translation>
+    </message>
+    <message id="id-no-gps-why">
+        <source>This watch has no GPS for AsteroidOS</source>
+        <translation>This watch has no GPS for AsteroidOS</translation>
+    </message>
     <message id="id-gnss-failed">
         <source>No GNSS receiver</source>
         <translation>No GNSS receiver</translation>

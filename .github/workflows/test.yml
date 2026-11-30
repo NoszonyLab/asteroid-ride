@@ -21,8 +21,8 @@ jobs:
       - name: Install dependencies
         run: |
           dnf -y install --setopt=install_weak_deps=False gcc-c++ cmake ninja-build qt6-qtbase-devel \
-            qt6-qtdeclarative-devel qt6-qtsensors-devel systemd-devel sqlite-devel doctest-devel dbus-daemon \
-            python3 python3-dbus python3-gobject procps-ng
+            qt6-qtdeclarative-devel qt6-qtsensors-devel qt6-qtpositioning-devel systemd-devel \
+            sqlite-devel doctest-devel dbus-daemon python3 python3-dbus python3-gobject procps-ng
 
       - name: Build
         run: |

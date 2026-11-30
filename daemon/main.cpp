@@ -41,7 +41,10 @@ int main(int argc, char **argv)
     QCommandLineOption rate(QStringLiteral("rate"), QStringLiteral("Faster than time"), QStringLiteral("factor"),
                             QStringLiteral("1"));
     QCommandLineOption session(QStringLiteral("session"), QStringLiteral("Only the session bus, for tests"));
-    parser.addOptions({ rides, state, settings, replay, rate, session });
+    QCommandLineOption patience(QStringLiteral("patience"),
+                                QStringLiteral("Times the usual wait for a source of positions, for tests"),
+                                QStringLiteral("factor"), QStringLiteral("1"));
+    parser.addOptions({ rides, state, settings, replay, rate, session, patience });
     parser.process(app);
     const double r = parser.value(rate).toDouble();
     if (r > 1)
@@ -54,7 +57,8 @@ int main(int argc, char **argv)
     QDBusConnection bus = QDBusConnection::sessionBus();
     Recorder recorder({ { parser.value(rides).toStdString(), parser.value(state).toStdString() },
                         parser.value(settings), parser.value(replay),
-                        parser.isSet(session) ? bus : QDBusConnection::systemBus() });
+                        parser.isSet(session) ? bus : QDBusConnection::systemBus(), bus,
+                        parser.value(patience).toDouble() });
     Service service(&recorder);
     // The object before the name, whose owner is called right away; the journals
     // only with the name, which there is once.

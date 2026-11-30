@@ -25,7 +25,7 @@ Item {
         width: Dims.w(60)
         horizontalAlignment: Text.AlignHCenter
         font.pixelSize: Dims.l(5.8)
-        color: page.s.fix ? "#3BD67F" : page.s.gnss === "failed" ? "#FF4D4D" : "#FFD43B"
+        color: page.s.fix ? "#3BD67F" : page.s.gnss === "failed" || page.s.gnss === "none" ? "#FF4D4D" : "#FFD43B"
         text: {
             if (!Ride.connected) {
                 //% "Connecting"
@@ -34,6 +34,10 @@ Item {
             if (page.s.fix) {
                 //% "Position to %1"
                 return qsTrId("id-fix").arg(Format.near(page.s.accuracy, Ride.settings.imperial === true))
+            }
+            if (page.s.gnss === "none") {
+                //% "No GPS"
+                return qsTrId("id-no-gps")
             }
             if (page.s.gnss === "failed") {
                 //% "No GNSS receiver"
@@ -75,12 +79,13 @@ Item {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Dims.h(75)
-        width: Dims.w(70)
+        width: Dims.w(80)
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
-        color: "#FF922B"
-        font.pixelSize: Dims.l(5)
-        text: {
+        color: problem !== "" ? "#FF922B" : "#B8C2CC"
+        font.pixelSize: Dims.l(problem !== "" && page.s.gnss !== "none" ? 5 : 4.2)
+        text: problem !== "" ? problem : (page.s.source || "")
+        readonly property string problem: {
             if (!Ride.connected)
                 return Ride.problem
             if (page.error === "storage") {
@@ -90,6 +95,10 @@ Item {
             if (page.s.problem === "save") {
                 //% "The ride could not be saved yet"
                 return qsTrId("id-save-failed")
+            }
+            if (page.s.gnss === "none") {
+                //% "This watch has no GPS for AsteroidOS"
+                return qsTrId("id-no-gps-why")
             }
             return ""
         }

@@ -309,6 +309,16 @@ Loader {
                 //% "%1 of %2 satellites"
                 text: qsTrId("id-satellites").arg(page.s.used).arg(page.s.satellites)
             }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: Dims.h(86)
+                width: Dims.w(50)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                color: "#7A8590"
+                font.pixelSize: Dims.l(4.5)
+                text: page.s.source || ""
+            }
         }
     }
 }

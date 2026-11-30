@@ -1,7 +1,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Core DBus)
-find_package(Qt6 QUIET OPTIONAL_COMPONENTS Sensors)
+find_package(Qt6 QUIET OPTIONAL_COMPONENTS Sensors Positioning)
 
-add_executable(rided main.cpp source.h clock.cpp gnss.cpp mce.cpp power.cpp recorder.cpp replay.cpp service.cpp settings.cpp)
+add_executable(rided main.cpp source.h clock.cpp geoclue.cpp gnss.cpp locator.cpp mce.cpp position.cpp power.cpp recorder.cpp replay.cpp service.cpp settings.cpp)
 set_target_properties(rided PROPERTIES AUTOMOC ON)
 target_compile_definitions(rided PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(rided ridecore Qt6::Core Qt6::DBus)
@@ -10,7 +10,18 @@ if (TARGET Qt6::Sensors)
     target_link_libraries(rided Qt6::Sensors)
     target_compile_definitions(rided PRIVATE HAVE_SENSORS)
 endif()
+set_target_properties(rided PROPERTIES ENABLE_EXPORTS ON) # for the one below
 install(TARGETS rided DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/asteroid-ride)
+
+if (TARGET Qt6::Positioning)
+    # Loaded when its libraries are there, which rided does without
+    add_library(ride-qtposition MODULE qtposition.cpp qtposition.h)
+    set_target_properties(ride-qtposition PROPERTIES AUTOMOC ON)
+    target_compile_definitions(ride-qtposition PRIVATE QT_NO_KEYWORDS)
+    target_link_libraries(ride-qtposition rided Qt6::Core Qt6::DBus Qt6::Positioning)
+    target_include_directories(ride-qtposition PRIVATE ${CMAKE_SOURCE_DIR}/core)
+    install(TARGETS ride-qtposition DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/asteroid-ride)
+endif()
 
 set(USER_UNIT_DIR lib/systemd/user CACHE STRING "user units")
 set(LIBEXEC ${CMAKE_INSTALL_FULL_LIBEXECDIR}/asteroid-ride)

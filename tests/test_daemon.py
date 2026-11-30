@@ -26,6 +26,8 @@ RIDED = f"{BUILD}/daemon/rided"
 POWERD = f"{BUILD}/powerd/ride-powerd"
 TOOL = f"{BUILD}/tests/ride-tool"
 LEASE = 4
+RIDED_NOW = RIDED
+QT = os.path.exists(f"{BUILD}/daemon/libride-qtposition.so")
 
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 
@@ -96,6 +98,97 @@ class Gnss(dbus.service.Object):
         self.bus.release_name("org.fresh.Gnss")
 
 
+class Geoclue(dbus.service.Object):
+    """A provider of geoclue 0.12, as geoclue-providers-hybris is one"""
+    NAME, PATH = "org.freedesktop.Geoclue.Providers.Hybris", "/org/freedesktop/Geoclue/Providers/Hybris"
+
+    def __init__(self, bus):
+        self.name = dbus.service.BusName(self.NAME, bus, do_not_queue=True)
+        super().__init__(bus, self.PATH)
+        self.bus, self.references, self.options, self.status = bus, {}, {}, 1
+        self.mode, self.speed, self.north, self.adds = "good", 6.0, 0.0, 0
+        self.timer = GLib.timeout_add(1000, self.position)
+
+    @dbus.service.method("org.freedesktop.Geoclue", sender_keyword="sender")
+    def AddReference(self, sender=None):
+        self.adds += 1
+        if self.mode == "refuse":
+            raise dbus.DBusException("no", name="org.freedesktop.Geoclue.Error")
+        self.references[sender] = self.references.get(sender, 0) + 1
+        self.status = 0 if self.mode == "broken" else 2
+        self.StatusChanged(self.status)
+
+    @dbus.service.method("org.freedesktop.Geoclue", sender_keyword="sender")
+    def RemoveReference(self, sender=None):
+        self.references[sender] = self.references.get(sender, 0) - 1
+        if self.references[sender] <= 0:
+            del self.references[sender]
+            self.status = 1
+
+    @dbus.service.method("org.freedesktop.Geoclue", in_signature="a{sv}", sender_keyword="sender")
+    def SetOptions(self, options, sender=None):
+        self.options[sender] = dict(options)
+
+    @dbus.service.method("org.freedesktop.Geoclue", out_signature="i")
+    def GetStatus(self):
+        return self.status
+
+    @dbus.service.signal("org.freedesktop.Geoclue", signature="i")
+    def StatusChanged(self, status):
+        pass
+
+    @dbus.service.signal("org.freedesktop.Geoclue.Position", signature="iiddd(idd)")
+    def PositionChanged(self, fields, time, latitude, longitude, altitude, accuracy):
+        pass
+
+    @dbus.service.signal("org.freedesktop.Geoclue.Velocity", signature="iiddd")
+    def VelocityChanged(self, fields, time, speed, direction, climb):
+        pass
+
+    @dbus.service.signal("org.freedesktop.Geoclue.Satellite", signature="iiiaia(iiii)")
+    def SatelliteChanged(self, time, used, visible, used_prn, satellites):
+        pass
+
+    def position(self):
+        if not self.references or self.mode in ("silent", "broken", "refuse"):
+            return True
+        now, nan = int(time.time()), float("nan")
+        satellites = dbus.Array([(i, 30, 100, 35) for i in range(8)], signature="(iiii)")
+        self.SatelliteChanged(now, 5, 8, dbus.Array(range(5), signature="i"), satellites)
+        if self.mode == "satellites":
+            return True
+        self.north += self.speed
+        accuracy = (6, 5.0, 8.0)
+        if self.mode == "coarse":  # of a network
+            accuracy = (3, 3000.0, 0.0)
+        if self.mode == "old":
+            now -= 3600
+        if self.mode == "frozen":
+            now = 1790000000
+        if self.mode == "bare":  # HALs may give no more than where
+            accuracy = (6, 0.0, 0.0)
+            self.VelocityChanged(0, now, nan, nan, nan)
+        elif self.mode != "no velocity":
+            knots = self.speed * 3600 / 1852
+            self.VelocityChanged(3, now - (5 if self.mode == "old velocity" else 0), knots, 0.0, nan)
+        fields, lat, altitude = 7, 48 + self.north / 111195.0, 150.0
+        if self.mode == "nan":
+            lat, altitude = nan, nan
+        if self.mode == "no fields":
+            fields = 0
+        if self.status != 3:
+            self.status = 3
+            self.StatusChanged(3)
+        self.PositionChanged(fields, now, lat, 17.0, altitude, accuracy)
+        return True
+
+    def close(self):
+        GLib.source_remove(self.timer)
+        self.remove_from_connection()
+        del self.name
+        self.bus.release_name(self.NAME)
+
+
 class Mce(dbus.service.Object):
     def __init__(self, bus):
         self.name = dbus.service.BusName("com.nokia.mce", bus)
@@ -143,7 +236,7 @@ class Locks:
         return bool(self.lines) and self.lines[-1][0] == "wake_lock"
 
 
-class Daemon(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="ride-")
         self.services = f"{self.dir}/services"
@@ -163,17 +256,21 @@ class Daemon(unittest.TestCase):
         self.address = f"unix:path={self.dir}/bus"
         while not os.path.exists(f"{self.dir}/bus"):
             time.sleep(0.01)
-        self.env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=self.address, HOME=self.dir)
+        self.env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=self.address, HOME=self.dir, XDG_DATA_DIRS=f"{self.dir}/data",
+                        QT_PLUGIN_PATH=f"{BUILD}/tests/plugins", RIDE_TEST_POSITION=f"{self.dir}/position")
         self.bus = dbus.bus.BusConnection(self.address)
         self.bus.set_exit_on_disconnect(False)
         self.mce, self.gnss, self.rided = Mce(self.bus), Gnss(self.bus), None
+        self.geoclue = None
         self.log = open(f"{self.dir}/log", "w")
 
     def tearDown(self):
         if self.rided:
             self.rided.kill()
             self.rided.wait()
-        GLib.source_remove(self.gnss.timer)
+        for mock in (self.gnss, self.geoclue):
+            if mock:
+                GLib.source_remove(mock.timer)
         self.bus.close()
         self.bus_process.kill()
         self.bus_process.wait()
@@ -186,7 +283,7 @@ class Daemon(unittest.TestCase):
 
     def launch(self, *args):
         self.rided = subprocess.Popen(
-            [RIDED, "--session", "--rides", f"{self.dir}/rides", "--state", f"{self.dir}/state", "--settings",
+            [RIDED_NOW, "--session", "--rides", f"{self.dir}/rides", "--state", f"{self.dir}/state", "--settings",
              f"{self.dir}/settings.ini", *args], env=self.env, stderr=self.log)
         self.assertTrue(until(lambda: self.bus.name_has_owner("org.asteroidos.Ride")))
 
@@ -215,6 +312,8 @@ class Daemon(unittest.TestCase):
         self.rided.wait()
         self.assertTrue(until(lambda: not self.bus.name_has_owner("org.asteroidos.Ride")))
 
+
+class Daemon(Base):
     def test_ride(self):
         self.launch()
         self.assertEqual(json.loads(self.call("Attach"))["state"], "idle")
@@ -455,6 +554,356 @@ class Daemon(unittest.TestCase):
         self.assertTrue(until(lambda: self.rided.poll() is not None, 40))
         self.assertEqual(self.rided.returncode, 0)
         self.assertEqual(self.gnss.starts, 0)
+
+
+class Sources(Base):
+    """Positions of somewhere else than org.fresh.Gnss"""
+
+    def setUp(self):
+        super().setUp()
+        self.gnss.close()
+        self.gnss = None
+
+    def qt(self, mode):
+        with open(f"{self.dir}/position.new", "w") as f:
+            f.write(mode)
+        os.rename(f"{self.dir}/position.new", f"{self.dir}/position")
+
+    def qt_log(self):
+        try:
+            with open(f"{self.dir}/position.log") as f:
+                return f.read().split()
+        except FileNotFoundError:
+            return []
+
+    def provider(self, mode="good", requires="RequiresGPS", mock=True):
+        os.makedirs(f"{self.dir}/data/geoclue-providers", exist_ok=True)
+        with open(f"{self.dir}/data/geoclue-providers/geoclue-hybris.provider", "w") as f:
+            f.write(f"""[Geoclue Provider]
+Name=Hybris Provider
+Service={Geoclue.NAME}
+Path={Geoclue.PATH}
+Interfaces=org.freedesktop.Geoclue.Position;org.freedesktop.Geoclue.Velocity;org.freedesktop.Geoclue.Satellite
+Provides=ProvidesUpdates
+Accuracy=Detailed
+Requires={requires}
+""")
+        if mock:
+            self.geoclue = Geoclue(self.bus)
+            self.geoclue.mode = mode
+
+    def prepare(self, *args):
+        self.launch(*args)
+        self.call("Attach")
+        self.call("Prepare", True)
+
+    def test_none(self):
+        self.prepare()
+        s = self.state()
+        self.assertEqual((s["gnss"], s["source"], s["fix"], s["satellites"]), ("none", "", False, 0))
+        self.assertEqual(self.call("Start"), "")
+        spin(4)
+        self.assertEqual(self.call("Lap"), "")
+        s = self.state()
+        self.assertEqual((s["state"], s["autoPaused"], s["distance"]), ("recording", False, 0))
+        self.assertGreaterEqual(s["timer"], 3)
+        self.assertNotIn("lat", s)
+        self.assertEqual(json.loads(self.call("GetTrack", 0)), {})
+        self.assertEqual(self.call("Finish"), "")
+        rides = self.rides()
+        self.assertEqual((len(rides), rides[0]["valid"], rides[0]["distance"]), (1, True, 0))
+        self.assertTrue(json.loads(self.call("GetRide", rides[0]["file"]))["valid"])
+        self.assertEqual(self.state()["gnss"], "none")
+
+    def test_comes_later(self):
+        self.prepare()
+        self.call("Start")
+        self.assertEqual(self.state()["gnss"], "none")
+        self.provider()
+        self.assertTrue(until(lambda: self.state()["fix"], 20))
+        self.assertEqual(self.state()["source"], "geoclue")
+
+    def test_geoclue(self):
+        self.provider()
+        self.launch()
+        self.call("Attach")
+        spin(1.5)
+        self.assertEqual(self.geoclue.adds, 0)
+        self.call("Prepare", True)
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        s = self.state()
+        self.assertEqual((s["source"], s["gnss"], s["satellites"], s["used"]), ("geoclue", "fix", 8, 5))
+        self.assertAlmostEqual(s["speed"], 6.0, 3)  # it says knots
+        self.assertEqual(s["accuracy"], 5)
+        self.assertEqual(s["altitude"], 150)
+        self.assertEqual([dict(o) for o in self.geoclue.options.values()], [{"UpdateInterval": 1000}])
+        self.call("Start")
+        spin(6)
+        s = self.state()
+        self.assertGreater(s["distance"], 20)
+        self.assertLess(s["distance"], 60)
+        self.assertEqual(self.call("Finish"), "")
+        self.assertEqual(self.geoclue.adds, 1)
+        self.assertEqual(list(self.geoclue.references.values()), [1])
+        self.mce.set_display("off")
+        self.assertTrue(until(lambda: not self.geoclue.references))
+        self.assertEqual(self.state()["gnss"], "off")
+
+    def test_stopped_while_the_provider_starts(self):
+        """Its reference is on the way: the receiver must not be left running"""
+        for again in (False, True):
+            begin = f"{self.dir}/begin{again}"
+            self.provider(mock=False)
+            self.service(Geoclue.NAME, f"/bin/sh -c 'touch {begin}; exec sleep 30'")
+            self.bus.call_blocking("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "ReloadConfig", "", ())
+            self.prepare()
+            self.assertTrue(until(lambda: os.path.exists(begin)))
+            self.call("Prepare", False)
+            self.assertEqual(self.state()["gnss"], "off")
+            if again:
+                self.call("Prepare", True)
+            spin(0.5)
+            self.geoclue = Geoclue(self.bus)  # only now it has its name
+            self.assertTrue(until(lambda: self.geoclue.adds == 1 + again))
+            spin(1)
+            self.assertEqual(list(self.geoclue.references.values()), [1] if again else [])
+            self.call("Prepare", False)
+            self.assertTrue(until(lambda: not self.geoclue.references))
+            self.kill()
+            self.geoclue.close()
+            os.unlink(f"{self.services}/{Geoclue.NAME}.service")
+
+    def test_stopped_while_org_fresh_gnss_starts(self):
+        begin = f"{self.dir}/begin"
+        self.service("org.fresh.Gnss", f"/bin/sh -c 'touch {begin}; exec sleep 30'")
+        self.bus.call_blocking("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "ReloadConfig", "", ())
+        self.prepare()
+        self.assertTrue(until(lambda: os.path.exists(begin)))
+        self.call("Prepare", False)
+        spin(0.5)
+        self.gnss = Gnss(self.bus)
+        self.assertTrue(until(lambda: self.gnss.starts))
+        self.assertTrue(until(lambda: not self.gnss.clients, 3))
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_coarse_is_left_for_the_next(self):
+        self.qt("silent")
+        self.provider("coarse")
+        self.prepare("--patience", "0.02")
+        self.assertTrue(until(lambda: self.state()["source"] == "geoclue", 8))
+        self.qt("good")
+        self.assertTrue(until(lambda: self.state()["fix"], 20))
+        self.assertEqual(self.state()["source"], "QtPositioning test")
+
+    def test_another_source_comes_later(self):
+        self.provider("silent")
+        self.prepare("--patience", "0.02")
+        self.assertEqual(self.state()["source"], "geoclue")
+        self.gnss = Gnss(self.bus)
+        self.assertTrue(until(lambda: self.state()["fix"], 10))
+        self.assertEqual(self.state()["source"], "org.fresh.Gnss")
+
+    def test_geoclue_without_a_gps(self):
+        for requires in ("RequiresNetwork", "RequiresCell", "RequiresNetwork;RequiresCell", ""):
+            self.provider(requires=requires, mock=False)
+            self.prepare()
+            self.assertEqual(self.state()["gnss"], "none", requires)
+            self.kill()
+        self.provider(mock=False)  # a file, and nothing behind it
+        self.prepare()
+        self.assertEqual(self.state()["gnss"], "none")
+
+    def test_geoclue_says_little(self):
+        self.provider("bare")
+        self.prepare()
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.assertIsNone(self.state()["accuracy"])
+        self.assertTrue(until(lambda: abs((self.state()["speed"] or 0) - 6) < 1))  # by the distance
+        for mode in ("no velocity", "old velocity"):
+            self.geoclue.mode = mode
+            spin(3)
+            self.assertAlmostEqual(self.state()["speed"], 6.0, delta=1.5)
+
+    def test_geoclue_says_nonsense(self):
+        for mode in ("nan", "no fields", "old", "frozen"):
+            if self.geoclue:
+                self.geoclue.close()
+            self.provider(mode)
+            self.prepare()
+            spin(3.4 if mode == "old" else 5)  # an hour off, and steady, is a wrong clock
+            s = self.state()
+            self.assertFalse(s["fix"], mode)
+            self.assertNotIn("lat", s, mode)
+            self.geoclue.mode = "good"
+            self.assertTrue(until(lambda: self.state()["fix"]), mode)
+            self.kill()
+
+    def test_geoclue_fails(self):
+        self.provider("broken")
+        self.prepare()
+        self.assertTrue(until(lambda: self.state()["gnss"] == "failed"))
+        self.assertTrue(until(lambda: self.geoclue.adds >= 3, 15))
+        self.assertEqual(sum(self.geoclue.references.values()), 1)
+        self.geoclue.mode = "refuse"
+        n = self.geoclue.adds
+        self.assertTrue(until(lambda: self.geoclue.adds > n, 15))
+        self.geoclue.mode = "good"
+        self.assertTrue(until(lambda: self.state()["fix"], 20))
+        self.geoclue.close()
+        self.assertTrue(until(lambda: self.state()["gnss"] == "failed"))
+        self.provider()
+        self.assertTrue(until(lambda: self.geoclue.status == 3 and self.state()["gnss"] == "fix", 20))
+        self.assertEqual(list(self.geoclue.references.values()), [1])
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_qt(self):
+        self.qt("good")
+        self.provider()
+        self.prepare()
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        s = self.state()
+        self.assertEqual((s["source"], s["satellites"], s["used"]), ("QtPositioning test", 7, 5))
+        self.assertEqual((s["speed"], s["accuracy"], s["altitude"]), (5, 4, 100))
+        self.assertEqual(self.geoclue.adds, 0)
+        self.mce.set_display("off")
+        self.assertTrue(until(lambda: self.qt_log() == ["start", "stop"]))
+        self.mce.set_display("on")
+        self.assertTrue(until(lambda: self.qt_log() == ["start", "stop", "start"]))
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_qt_says_nonsense(self):
+        for mode in ("stale only", "nan", "frozen"):
+            self.qt(mode)
+            self.prepare()
+            spin(4)
+            if mode != "frozen":  # it was right once
+                self.assertNotIn("lat", self.state(), mode)
+            self.qt("stale")
+            self.assertTrue(until(lambda: self.state()["fix"]), mode)
+            self.assertGreater(self.state()["lat"], 49)
+            self.kill()
+        self.qt("bare")
+        self.prepare()
+        self.assertTrue(until(lambda: self.state()["speed"]))
+        self.assertAlmostEqual(self.state()["speed"], 5, delta=1)
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_a_stale_position_does_not_begin_a_ride(self):
+        self.qt("stale only")
+        self.prepare()
+        self.call("Start")
+        spin(3)
+        s = self.state()
+        self.assertEqual((s["fix"], s["distance"]), (False, 0))
+        self.assertNotIn("startDistance", s)
+        self.qt("stale")
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.assertLess(self.state()["startDistance"], 100)
+        self.call("Finish")
+        self.assertLess(self.rides()[0]["distance"], 100)
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_order(self):
+        self.qt("good")
+        self.provider()
+        self.gnss = Gnss(self.bus)
+        self.prepare()
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.assertEqual(self.state()["source"], "org.fresh.Gnss")
+        self.assertEqual((self.qt_log(), self.geoclue.adds), ([], 0))
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_silent_is_left_for_the_next(self):
+        self.qt("silent")
+        self.provider()
+        self.prepare("--patience", "0.02")  # 3.6 s searching
+        self.assertEqual(self.state()["source"], "QtPositioning test")
+        self.assertTrue(until(lambda: self.state()["source"] == "geoclue", 6))
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.assertEqual(self.qt_log(), ["start", "stop"])
+        # The one that worked is the first from now on
+        self.mce.set_display("off")
+        self.assertTrue(until(lambda: self.state()["gnss"] == "off"))
+        self.mce.set_display("on")
+        self.assertTrue(until(lambda: self.state()["source"] == "geoclue"))
+        self.assertEqual(self.qt_log(), ["start", "stop"])
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_silent_all_around(self):
+        self.qt("silent")
+        self.provider("silent")
+        self.prepare("--patience", "0.02")
+        self.call("Start")
+        self.assertTrue(until(lambda: self.state()["source"] == "geoclue", 8))
+        self.assertTrue(until(lambda: self.state()["source"] == "QtPositioning test", 8))
+        self.assertTrue(until(lambda: not self.geoclue.references))
+        self.qt("good")
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.assertEqual(self.state()["state"], "recording")
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_hangs_during_a_ride(self):
+        self.qt("good")
+        self.provider()
+        self.prepare("--patience", "0.02")  # 3.6 s
+        self.call("Start")
+        self.assertTrue(until(lambda: self.state()["distance"] > 10))
+        self.qt("frozen")
+        self.assertTrue(until(lambda: self.state()["source"] == "geoclue", 15))
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.assertEqual(self.state()["state"], "recording")
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_satellites_are_waited_for(self):
+        self.qt("satellites")
+        self.provider()
+        self.prepare("--patience", "0.02")  # 3.6 s, and 12 s with satellites
+        spin(7)
+        self.assertEqual(self.state()["source"], "QtPositioning test")
+        self.qt("good")
+        self.assertTrue(until(lambda: self.state()["fix"]))
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_one_that_fails_is_left_at_once(self):
+        self.qt("denied")
+        self.provider()
+        self.prepare()
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.assertEqual(self.state()["source"], "geoclue")
+        # and all of them
+        self.geoclue.mode = "broken"
+        self.geoclue.StatusChanged(0)
+        self.assertTrue(until(lambda: self.qt_log().count("start") >= 2, 15))
+        self.qt("good")
+        self.assertTrue(until(lambda: self.state()["fix"], 30))
+
+    @unittest.skipUnless(QT, "without QtPositioning")
+    def test_qt_closes(self):
+        self.qt("good")
+        self.prepare()
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.qt("closed")
+        self.assertTrue(until(lambda: self.state()["gnss"] == "failed"))
+        self.qt("good")
+        self.assertTrue(until(lambda: self.state()["gnss"] == "fix", 20))
+        self.qt("timeout")
+        self.assertTrue(until(lambda: self.state()["gnss"] == "searching"))
+
+    def test_without_qtpositioning(self):
+        """As on an image without it: the library does not load"""
+        alone = f"{self.dir}/alone"
+        os.mkdir(alone)
+        shutil.copy(RIDED, alone)
+        self.qt("good")
+        self.provider()
+        global RIDED_NOW
+        RIDED_NOW = f"{alone}/rided"
+        try:
+            self.prepare()
+        finally:
+            RIDED_NOW = RIDED
+        self.assertTrue(until(lambda: self.state()["fix"]))
+        self.assertEqual(self.state()["source"], "geoclue")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,9 @@
+{
+    "Keys": ["test"],
+    "Provider": "test",
+    "Position": true,
+    "Satellite": true,
+    "Monitor": false,
+    "Priority": 10000,
+    "Testable": true
+}

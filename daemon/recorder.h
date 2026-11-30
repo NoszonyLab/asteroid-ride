@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "engine.h"
-#include "gnss.h"
 #include "journal.h"
+#include "locator.h"
 #include "mce.h"
 #include "power.h"
 #include "settings.h"
@@ -27,7 +27,8 @@ public:
         ride::Paths paths;
         QString settings;
         QString replay; // a journal instead of the sensors
-        QDBusConnection system;
+        QDBusConnection system, session;
+        double patience;
     };
 
     explicit Recorder(const Options &options);
@@ -71,7 +72,7 @@ private:
     Mce m_mce;
     Power m_power;
     std::vector<Source *> m_sources;
-    GnssSource *m_gnss = nullptr;
+    Locator *m_locator = nullptr;
 
     std::unique_ptr<ride::Engine> m_engine, m_preview;
     ride::JournalWriter m_journal;

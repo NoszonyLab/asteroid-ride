@@ -1,5 +1,5 @@
 SUMMARY = "Cycling computer for AsteroidOS"
-DESCRIPTION = "Records rides from GNSS, heart rate and the barometer into FIT \
+DESCRIPTION = "Records rides from GPS, heart rate and the barometer into FIT \
 files: a QML application, a daemon for the user and a small root helper that \
 holds a wake lock. Nothing of it starts by itself."
 HOMEPAGE = "https://github.com/NoszonyLab/asteroid-ride"
@@ -12,11 +12,16 @@ PV = "0.1.0+git"
 
 require recipes-asteroid/asteroid-apps/asteroid-app.inc
 
-DEPENDS += "qtbase qtdeclarative qtsensors sqlite3 systemd"
-# Found at run time: sensorfw's backend of QtSensors. GNSS is org.fresh.Gnss,
-# of fresh-gnss.
+DEPENDS += "qtbase qtdeclarative qtpositioning qtsensors sqlite3 systemd"
+# Found at run time: sensorfw's backend of QtSensors, and whatever gives
+# positions: fresh-gnss, QtPositioning with its plugins, or geoclue.
 RDEPENDS:${PN} += "qtsensors-plugins"
 RRECOMMENDS:${PN} += "fresh-gnss"
+
+# Apart, as its library depends on QtPositioning
+PACKAGES =+ "${PN}-qtpositioning"
+RDEPENDS:${PN}-qtpositioning += "${PN}"
+FILES:${PN}-qtpositioning = "${libexecdir}/asteroid-ride/libride-qtposition.so"
 
 EXTRA_OECMAKE += "-DBUILD_TESTING=OFF \
                   -DSYSTEM_UNIT_DIR=${systemd_system_unitdir} \

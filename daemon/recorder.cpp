@@ -13,6 +13,8 @@
 
 #include "clock.h"
 #include "geo.h"
+#include "geoclue.h"
+#include "gnss.h"
 #include "replay.h"
 #ifdef HAVE_SENSORS
 #include "sensors.h"
@@ -56,8 +58,12 @@ Recorder::Recorder(const Options &options)
     if (!options.replay.isEmpty()) {
         m_sources.push_back(new ReplaySource(options.replay, this));
     } else {
-        m_gnss = new GnssSource(options.system, this);
-        m_sources.push_back(m_gnss);
+        std::vector<PositionSource *> positions{ new GnssSource(options.system, this) };
+        if (PositionSource *s = loadQtPosition(options.system, options.session, this))
+            positions.push_back(s);
+        positions.push_back(new GeoclueSource(options.session, this));
+        m_locator = new Locator(std::move(positions), options.patience, this);
+        m_sources.push_back(m_locator);
 #ifdef HAVE_SENSORS
         m_sources.push_back(new PressureSource(this));
         m_sources.push_back(new HeartSource(this));
@@ -362,11 +368,12 @@ QJsonObject Recorder::state() const
     o[QStringLiteral("lap")] = lap;
     if (!e.laps().empty())
         o[QStringLiteral("lastLap")] = totals(e.laps().back().totals);
-    if (m_gnss) {
-        o[QStringLiteral("gnss")] = m_gnss->state();
-        o[QStringLiteral("gnssError")] = m_gnss->error();
-        o[QStringLiteral("satellites")] = m_gnss->satellites();
-        o[QStringLiteral("used")] = m_gnss->used();
+    if (m_locator) {
+        o[QStringLiteral("gnss")] = m_locator->state();
+        o[QStringLiteral("gnssError")] = m_locator->error();
+        o[QStringLiteral("source")] = m_locator->name();
+        o[QStringLiteral("satellites")] = m_locator->satellites();
+        o[QStringLiteral("used")] = m_locator->used();
     } else {
         o[QStringLiteral("gnss")] = e.haveFix() ? QStringLiteral("fix") : QStringLiteral("searching");
     }
