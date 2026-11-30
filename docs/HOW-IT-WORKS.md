@@ -26,6 +26,29 @@ it, after ten minutes or another boot it makes the FIT file of it.
 
 Settings are in `~/.config/asteroid-ride/settings.ini`.
 
+## Positions
+
+A source is there when its service is on the bus or can be started; QtPositioning's,
+when its plugin has such a service behind it. Its part of `rided` is a library
+of its own, so that `rided` runs on images without QtPositioning. geoclue's
+master is left out: its provider is asked directly, which also tells of
+satellites before the first fix.
+
+A source that fails is left at once, if there is another one. Without a position
+good to 50 m, one that gives no sign is left after a minute, one that searches
+after three, and one that sees satellites after ten. After the last comes the first. The
+one that gave a position is the first until `rided` ends. A watch with one source
+keeps it. The sources run one at a time, and only as described under Power.
+
+What comes from QtPositioning and geoclue is looked at first: positions repeated
+from earlier, older than 10 s by the watch's clock, count only if their times
+have advanced for 3 s, as with a clock that is wrong; a time that stands still
+never does. Values that cannot be are left out, and so is a speed that for a
+minute or so does not fit the way between the positions: the distance then comes
+from these.
+Android's HAL gives heights above the ellipsoid, so the altitude from geoclue is
+off by the geoid, some 40 m in Poland; climb and grade are not.
+
 ## Altitude and grade
 
 Height differences come from the barometer, the height above the sea from GNSS:
