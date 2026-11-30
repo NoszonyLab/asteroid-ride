@@ -1,88 +1,78 @@
 # asteroid-ride
 
-A cycling computer for AsteroidOS watches with GNSS, a heart rate sensor and a
-barometer: it records rides into FIT files.
+A cycling computer for [AsteroidOS](https://asteroidos.org) watches. It records rides into FIT files.
 
-| Directory | What it is |
-|---|---|
-| `core/` | a ride as a function of its events: filters, totals, laps, journal, FIT, GPX; C++ without dependencies |
-| `daemon/` | `rided`: sensors, recording and history, `org.asteroidos.Ride` on the session bus |
-| `powerd/` | `ride-powerd`: holds a wake lock for `rided`, as root and with nothing else to do |
-| `app/` | the QML application, a client of `rided` |
-| `tools/map/` | makes a map package on a PC |
+| Ride | Heart rate | Climb | Map |
+|---|---|---|---|
+| ![Speed, distance, time and heart rate](docs/main.png) | ![Heart rate zones](docs/heart.png) | ![Grade and altitude](docs/climb.png) | ![Track on a map](docs/map.png) |
 
-## In a ride
+- speed, distance, time, heart rate with zones, altitude, climb and grade, laps
+- the track, with the way back to the start, over offline OpenStreetMap maps
+- auto-pause, laps from the watch's lower button
+- FIT and GPX files on the watch
+- recording goes on when the app is closed, and survives a crash
 
-Swipe between the screens; the controls are to the left of the first one. The
-lower button is a lap. A swipe from the left border asks whether to leave; the
-ride is recorded without the application, too, and when the launcher ends it.
-On the track a tap changes between the whole ride and close, a long press
-between north and heading up.
+## Requirements
 
-The launcher takes the lower button's key, F20. An application that overrides
-system gestures gets a swipe of nine exact touch points instead, which no finger
-makes; `app/src/backbutton.cpp` recognises it. During a ride it is a lap, in
-the pages behind the first it goes back.
+- AsteroidOS on a watch with GNSS on D-Bus as `org.fresh.Gnss`, and a heart rate sensor and a barometer
+  in sensorfw.
+- Qt 6.
 
-## Files
+## Install
 
-Rides are in `~/Rides`, one `YYYYMMDD-HHMMSS.fit` each, and a `.gpx` next to it
-when exported:
+Build the package as described below and install it on the watch:
 
-    rsync -av ceres@<watch>:Rides/ rides/
+```sh
+opkg install asteroid-ride_*.ipk
+```
 
-A ride that is being recorded is a journal in `~/.local/share/asteroid-ride`,
-written to every second and synced every ten. After a crash `rided` goes on with
-it, after ten minutes or another boot it makes the FIT file of it.
+## Use
 
-Settings are in `~/.config/asteroid-ride/settings.ini`.
+Open **Ride** and start once it says it has a position. Swipe between the screens; the controls are to the
+left of the first one. The lower button starts a lap, and in the pages goes back.
+
+Rides are in `~/Rides`:
+
+```sh
+rsync -av ceres@<watch>:Rides/ rides/
+```
 
 ## Maps
 
-Optional: every `.mbtiles` file with PNG tiles in `~/Maps` is shown under the
-track. To make one, with podman, of an extract from https://download.geofabrik.de
-for a square of 30 km or the surroundings of a route:
+Maps are optional. A package of an area of 30 km, for a computer with podman and an
+[extract](https://download.geofabrik.de) of OpenStreetMap:
 
-    tools/map/make-map.sh extract.osm.pbf poznan.mbtiles --center 52.41,16.93 --size 30
-    tools/map/make-map.sh extract.osm.pbf tour.mbtiles --gpx tour.gpx --corridor 3
-    scp poznan.mbtiles ceres@<watch>:Maps/
+```sh
+tools/map/make-map.sh extract.osm.pbf poznan.mbtiles --center 52.41,16.93 --size 30
+scp poznan.mbtiles ceres@<watch>:Maps/
+```
 
-Without zoom 16 (`--zooms 12-15`) a package has less than half the size; the
-tiles of the last zoom are enlarged then.
+For the surroundings of a route use `--gpx route.gpx --corridor 3`. Map data © OpenStreetMap contributors,
+ODbL.
 
-With `mapUrl=https://server/{z}/{x}/{y}.png` in the settings, tiles that no
-package has are downloaded as they are looked at, and kept. The server learns
-where the watch is.
+## How it works
 
-Map data © OpenStreetMap contributors, ODbL.
+`rided` records: it reads GNSS, heart rate and the barometer, and holds a wake lock through a small root
+helper for as long as it records. The app only shows what it is told. Grade and climb come from the
+barometer, GNSS keeps it from drifting. Details are in [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md).
 
-## Altitude and grade
+## Build
 
-Height differences come from the barometer, the height above the sea from GNSS:
-a Kalman filter estimates the offset between them as a random walk of 10 m in an
-hour, and takes the error of GNSS altitude, which lasts about a minute, as one
-measurement in two minutes. That is a time constant of some ten minutes. The
-climb follows that offset with another half an hour, so that it loses the
-weather without gaining the errors of GNSS. Jumps that no road has at the
-current speed are taken out. Rises count from 2 m, 8 m without a barometer.
+Add `layer/` to `bblayers.conf` of an AsteroidOS build and run:
 
-The grade is the slope of a line through the last 80 m, at most 30 s. There is
-none below 5.4 km/h, in the first 20 m, or without a barometer.
+```sh
+bitbake asteroid-ride
+```
 
-## Power
+The recipe builds the last commit on `main`. The package is in `tmp/deploy/ipk/`.
 
-Only a ride, or the first page with the display on, runs the sensors. The wake
-lock is a lease of 90 s that `rided` renews; it ends when `rided` does, and by a
-timeout in the kernel if `ride-powerd` is gone as well.
+To run the tests on a computer with
+[qml-asteroid](https://github.com/AsteroidOS/qml-asteroid):
 
-With the display off the launcher ends applications after five seconds. During
-a ride this one stays and shows time, speed and heart rate as the ambient
-screen, updated once a minute, if ambient mode is on.
+```sh
+cmake -S . -B build -DSTANDALONE=ON && cmake --build build && ctest --test-dir build
+```
 
-## Building
+## License
 
-    cmake -S . -B build -DSTANDALONE=ON && cmake --build build && ctest --test-dir build
-
-`STANDALONE` is for a PC with
-[qml-asteroid](https://github.com/AsteroidOS/qml-asteroid). `rided --replay`
-takes the sensors from a journal; `ride-tool sim` makes one up.
+GPL-3.0-or-later, see [`LICENSE.md`](LICENSE.md).
